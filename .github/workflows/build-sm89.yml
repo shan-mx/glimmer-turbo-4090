@@ -84,10 +84,14 @@ jobs:
           git -C llama.cpp fetch -q --depth 1 "$LLAMA_REPO" "$LLAMA_COMMIT"
           git -C llama.cpp -c advice.detachedHead=false -c core.autocrlf=false checkout -q FETCH_HEAD
 
-          git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-turbo.patch
-          git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-w8-attn.patch
-          git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-mask-free-attn.patch
-          git -C llama.cpp status -s | head -n 40
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-turbo.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-w8-attn.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-v030-longctx.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-nothink-parser.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-v040-1m-concurrency-sm86.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-v041-compact-mask-guards.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-dio-q4u.patch
+          git -C llama.cpp status -s | head -n 60
 
       - name: Configure and build llama-server (sm_${{ inputs.cuda_arch || '89' }})
         shell: bash
@@ -102,6 +106,7 @@ jobs:
             -DGGML_CUDA=ON \
             -DCMAKE_CUDA_ARCHITECTURES="${ARCH}" \
             -DCMAKE_CUDA_COMPILER="${NVCC}" \
+            -DGGML_CUDA_FA_QUANTS="f16-f16;bf16-bf16;q8_0-q8_0;q4_1-q4_1;q4_0-q4_0" \
             -DGGML_NATIVE=OFF \
             -DGGML_AVX2=ON \
             -DGGML_FMA=ON \
@@ -119,7 +124,7 @@ jobs:
           ARCH="${{ inputs.cuda_arch || '89' }}"
           source ./versions.env
 
-          STAGE="dist/glimmer-turbo-linux-x86_64-sm${ARCH}-cu${CUDA_VER}"
+          STAGE="dist/glimmer-turbo-v041-dio-linux-x86_64-sm${ARCH}-cu${CUDA_VER}"
           mkdir -p "$STAGE"
           cp -a llama.cpp/build/bin/llama-server "$STAGE/"
           cp -a llama.cpp/build/bin/*.so* "$STAGE/" 2>/dev/null || true
@@ -151,7 +156,7 @@ jobs:
           built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
 
-          ARCHIVE="glimmer-turbo-linux-x86_64-sm${ARCH}-cu${CUDA_VER}.tar.gz"
+          ARCHIVE="glimmer-turbo-v041-dio-linux-x86_64-sm${ARCH}-cu${CUDA_VER}.tar.gz"
           tar -C dist -czf "$ARCHIVE" "$(basename "$STAGE")"
           sha256sum "$ARCHIVE" | tee "${ARCHIVE}.sha256"
           echo "ARCHIVE=${ARCHIVE}" >> "$GITHUB_ENV"
@@ -159,7 +164,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: glimmer-turbo-linux-x86_64-sm${{ inputs.cuda_arch || '89' }}
+          name: glimmer-turbo-v041-dio-linux-x86_64-sm${{ inputs.cuda_arch || '89' }}
           path: |
             ${{ env.ARCHIVE }}
             ${{ env.ARCHIVE }}.sha256
