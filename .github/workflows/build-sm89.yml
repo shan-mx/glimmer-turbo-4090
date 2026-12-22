@@ -51,8 +51,9 @@ jobs:
             "cuda-nvcc-${CUDA_PKG}"
             "cuda-cudart-dev-${CUDA_PKG}"
             "libcublas-dev-${CUDA_PKG}"
+            "cuda-nvml-dev-${CUDA_PKG}"
           )
-          for opt in "cuda-cccl-${CUDA_PKG}" "cuda-crt-${CUDA_PKG}"; do
+          for opt in "cuda-cccl-${CUDA_PKG}" "cuda-crt-${CUDA_PKG}" "cuda-driver-dev-${CUDA_PKG}"; do
             if apt-cache show "$opt" >/dev/null 2>&1; then
               PKGS+=("$opt")
             fi
