@@ -1,0 +1,165 @@
+name: Build glimmer-turbo (Linux x86_64 CUDA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      cuda_arch:
+        description: "CUDA SM architecture (e.g. 89 for RTX 4090, 86 for RTX 3090)"
+        required: false
+        default: "89"
+        type: string
+
+jobs:
+  build:
+    name: Build Linux x86_64 sm_${{ inputs.cuda_arch || '89' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies and CUDA 13.x toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build curl ca-certificates gnupg git libcurl4-openssl-dev
+
+          curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/cuda-keyring_1.1-1_all.deb -o /tmp/cuda-keyring.deb
+          sudo dpkg -i /tmp/cuda-keyring.deb
+          sudo apt-get -o Acquire::Retries=10 update
+
+          # Prefer CUDA 13.5 to match upstream testing; fall back to latest available 13.x
+          CUDA_PKG=""
+          for candidate in 13-5 13-4 13-3 13-2 13-1 13-0; do
+            if apt-cache show "cuda-nvcc-${candidate}" >/dev/null 2>&1; then
+              CUDA_PKG="$candidate"
+              break
+            fi
+          done
+          if [[ -z "$CUDA_PKG" ]]; then
+            echo "No cuda-nvcc-13-* package found in NVIDIA repo" >&2
+            apt-cache search '^cuda-nvcc-13' >&2 || true
+            exit 1
+          fi
+          CUDA_VER="${CUDA_PKG/-/.}"
+          echo "Selected CUDA ${CUDA_VER} (pkg ${CUDA_PKG})"
+
+          PKGS=(
+            "cuda-nvcc-${CUDA_PKG}"
+            "cuda-cudart-dev-${CUDA_PKG}"
+            "libcublas-dev-${CUDA_PKG}"
+          )
+          for opt in "cuda-cccl-${CUDA_PKG}" "cuda-crt-${CUDA_PKG}"; do
+            if apt-cache show "$opt" >/dev/null 2>&1; then
+              PKGS+=("$opt")
+            fi
+          done
+
+          for attempt in 1 2 3 4 5; do
+            sudo apt-get -o Acquire::Retries=10 install -y --no-install-recommends --fix-missing "${PKGS[@]}" && break
+            if [[ "$attempt" -eq 5 ]]; then
+              echo "apt install failed after 5 attempts" >&2
+              exit 1
+            fi
+            sleep 15
+          done
+
+          NVCC="/usr/local/cuda-${CUDA_VER}/bin/nvcc"
+          "$NVCC" --version
+          echo "NVCC=${NVCC}" >> "$GITHUB_ENV"
+          echo "CUDA_VER=${CUDA_VER}" >> "$GITHUB_ENV"
+          echo "/usr/local/cuda-${CUDA_VER}/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch pinned llama.cpp and apply glimmer-turbo patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          source ./versions.env
+          echo "Fetching ${LLAMA_REPO} @ ${LLAMA_COMMIT}"
+          git init -q llama.cpp
+          git -C llama.cpp fetch -q --depth 1 "$LLAMA_REPO" "$LLAMA_COMMIT"
+          git -C llama.cpp -c advice.detachedHead=false -c core.autocrlf=false checkout -q FETCH_HEAD
+
+          git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-turbo.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-w8-attn.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/glimmer-mask-free-attn.patch
+          git -C llama.cpp status -s | head -n 40
+
+      - name: Configure and build llama-server (sm_${{ inputs.cuda_arch || '89' }})
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCH="${{ inputs.cuda_arch || '89' }}"
+          JOBS="$(nproc)"
+          echo "Building for sm_${ARCH} with ${JOBS} jobs using ${NVCC}"
+
+          cmake -S llama.cpp -B llama.cpp/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_CUDA=ON \
+            -DCMAKE_CUDA_ARCHITECTURES="${ARCH}" \
+            -DCMAKE_CUDA_COMPILER="${NVCC}" \
+            -DGGML_NATIVE=OFF \
+            -DGGML_AVX2=ON \
+            -DGGML_FMA=ON \
+            -DGGML_F16C=ON \
+            -DGGML_AVX_VNNI=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF
+
+          cmake --build llama.cpp/build -j "${JOBS}" --target llama-server
+
+      - name: Verify and package release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCH="${{ inputs.cuda_arch || '89' }}"
+          source ./versions.env
+
+          STAGE="dist/glimmer-turbo-linux-x86_64-sm${ARCH}-cu${CUDA_VER}"
+          mkdir -p "$STAGE"
+          cp -a llama.cpp/build/bin/llama-server "$STAGE/"
+          cp -a llama.cpp/build/bin/*.so* "$STAGE/" 2>/dev/null || true
+          find llama.cpp/build -maxdepth 4 -name 'lib*.so*' -exec cp -an {} "$STAGE/" \;
+
+          cp -a LICENSE LICENSE.llama.cpp versions.env run.sh "$STAGE/"
+
+          echo "=== Packaged files ==="
+          ls -lh "$STAGE/"
+
+          echo "=== ldd llama-server ==="
+          LD_LIBRARY_PATH="$STAGE:/usr/local/cuda-${CUDA_VER}/lib64" ldd "$STAGE/llama-server"
+
+          echo "=== Verify zero AVX-512 instructions ==="
+          if objdump -d "$STAGE"/libggml-cpu*.so* 2>/dev/null | grep -qE '\bzmm[0-9]'; then
+            echo "ERROR: unexpected AVX-512 zmm instructions found in CPU backend!" >&2
+            exit 1
+          fi
+          echo "AVX-512 check passed (0 zmm instructions)."
+
+          cat > "$STAGE/BUILD_INFO.txt" <<EOF
+          repo=$(git remote get-url origin)
+          commit=$(git rev-parse HEAD)
+          llama_commit=${LLAMA_COMMIT}
+          cuda_arch=sm_${ARCH}
+          cuda_version=${CUDA_VER}
+          os=$(grep PRETTY_NAME /etc/os-release | cut -d= -f2-)
+          glibc=$(ldd --version | head -n 1)
+          built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          EOF
+
+          ARCHIVE="glimmer-turbo-linux-x86_64-sm${ARCH}-cu${CUDA_VER}.tar.gz"
+          tar -C dist -czf "$ARCHIVE" "$(basename "$STAGE")"
+          sha256sum "$ARCHIVE" | tee "${ARCHIVE}.sha256"
+          echo "ARCHIVE=${ARCHIVE}" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: glimmer-turbo-linux-x86_64-sm${{ inputs.cuda_arch || '89' }}
+          path: |
+            ${{ env.ARCHIVE }}
+            ${{ env.ARCHIVE }}.sha256
+          retention-days: 30
