@@ -1,4 +1,4 @@
-name: Build glimmer-turbo (Linux x86_64 CUDA)
+name: Build glimmer-turbo-4090 (Linux x86_64 CUDA)
 
 on:
   workflow_dispatch:

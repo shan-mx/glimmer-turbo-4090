@@ -151,7 +151,7 @@ index 7b70391..b19b851 100644
              std::max(1, (nw - 1)*nv*nt*ncg*4*32)*(int) sizeof(float) };
          CUDA_CHECK(cudaFuncSetAttribute(r.fn, cudaFuncAttributeMaxDynamicSharedMemorySize, r.nbytes_shared));
          return r;
-@@ -300,9 +300,150 @@ static u4_kernel<P> u4_select(const int ncol, const bool swiglu, const bool lora
+@@ -300,9 +300,151 @@ static u4_kernel<P> u4_select(const int ncol, const bool swiglu, const bool lora
      }
  }
  
@@ -172,14 +172,15 @@ index 7b70391..b19b851 100644
 +}
 +
 +// Ada Lovelace / RTX 4090 (sm_89, 128 SMs, 72 MB L2) kernel selector with runtime tuning hooks.
-+// Defaults fix the worst 3090 82-SM wave stragglers (e.g. ncg=3/4 leaving 33-50% of 128 SMs idle);
-+// GLIMMER_U4_{SWIGLU,LORA,SMALL,CS} allow live A/B sweeps on hardware without recompiling.
++// Autotuned RTX 4090 defaults: SWIGLU=4 (nt=2,nw=1,nv=2 zero-sync), LORA=2 (nt=1,nw=3),
++// SMALL=2 (nt=1,nw=3), CS=1 (ld.global.cs evict-first to keep 43.4 MB SWA KV hot in 72 MB L2).
++// GLIMMER_SM89_U4=0 or GLIMMER_U4_{SWIGLU,LORA,SMALL,CS} allow live A/B sweeps without recompiling.
 +static u4_kernel<3> u4_select_sm89_p3(const int ncol, const bool swiglu, const bool lora, const int total_tiles) {
 +    const int ncg = u4_ncg(ncol, swiglu, lora);
-+    static const int  cfg_swiglu = u4_env_int("GLIMMER_U4_SWIGLU", -1);
-+    static const int  cfg_lora   = u4_env_int("GLIMMER_U4_LORA",   -1);
-+    static const int  cfg_small  = u4_env_int("GLIMMER_U4_SMALL",  -1);
-+    static const bool use_cs     = u4_env_int("GLIMMER_U4_CS",      0) != 0;
++    static const int  cfg_swiglu = u4_env_int("GLIMMER_U4_SWIGLU", 4);
++    static const int  cfg_lora   = u4_env_int("GLIMMER_U4_LORA",   2);
++    static const int  cfg_small  = u4_env_int("GLIMMER_U4_SMALL",  2);
++    static const bool use_cs     = u4_env_int("GLIMMER_U4_CS",     1) != 0;
 +
 +    if (swiglu) {
 +        if (ncg == 2) {
