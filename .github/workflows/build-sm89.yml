@@ -13,7 +13,7 @@ jobs:
   build:
     name: Build Linux x86_64 sm_${{ inputs.cuda_arch || '89' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     steps:
       - name: Checkout repository
@@ -91,6 +91,7 @@ jobs:
           git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-v040-1m-concurrency-sm86.patch
           git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-v041-compact-mask-guards.patch
           git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-dio-q4u.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-sm89-4090.patch
           git -C llama.cpp status -s | head -n 60
 
       - name: Configure and build llama-server (sm_${{ inputs.cuda_arch || '89' }})
@@ -124,7 +125,7 @@ jobs:
           ARCH="${{ inputs.cuda_arch || '89' }}"
           source ./versions.env
 
-          STAGE="dist/glimmer-turbo-v041-dio-linux-x86_64-sm${ARCH}-cu${CUDA_VER}"
+          STAGE="dist/glimmer-turbo-4090-sm${ARCH}-cu${CUDA_VER}"
           mkdir -p "$STAGE"
           cp -a llama.cpp/build/bin/llama-server "$STAGE/"
           cp -a llama.cpp/build/bin/*.so* "$STAGE/" 2>/dev/null || true
@@ -156,7 +157,7 @@ jobs:
           built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           EOF
 
-          ARCHIVE="glimmer-turbo-v041-dio-linux-x86_64-sm${ARCH}-cu${CUDA_VER}.tar.gz"
+          ARCHIVE="glimmer-turbo-4090-sm${ARCH}-cu${CUDA_VER}.tar.gz"
           tar -C dist -czf "$ARCHIVE" "$(basename "$STAGE")"
           sha256sum "$ARCHIVE" | tee "${ARCHIVE}.sha256"
           echo "ARCHIVE=${ARCHIVE}" >> "$GITHUB_ENV"
@@ -164,7 +165,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: glimmer-turbo-v041-dio-linux-x86_64-sm${{ inputs.cuda_arch || '89' }}
+          name: glimmer-turbo-4090-sm${{ inputs.cuda_arch || '89' }}
           path: |
             ${{ env.ARCHIVE }}
             ${{ env.ARCHIVE }}.sha256
