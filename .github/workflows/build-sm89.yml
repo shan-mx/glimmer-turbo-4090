@@ -93,6 +93,7 @@ jobs:
           git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-dio-q4u.patch
           git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-sm89-4090.patch
           git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-opt2-4090.patch
+          git -C llama.cpp apply --whitespace=nowarn ../patches/v041/glimmer-q4u-unsloth.patch
           git -C llama.cpp status -s | head -n 60
 
       - name: Configure and build llama-server (sm_${{ inputs.cuda_arch || '89' }})
