@@ -37,6 +37,7 @@ PATCHES=(
   patches/v041/glimmer-sm89-4090.patch
   patches/v041/glimmer-opt2-4090.patch
   patches/v041/glimmer-q4u-unsloth.patch
+  patches/v041/glimmer-opt3-prefill-4090.patch
 )
 sum=$(cat "${PATCHES[@]}" | sha256sum | cut -d' ' -f1)
 if [[ $(cat llama.cpp/.glimmer-turbo-4090 2>/dev/null) != "$sum" ]]; then
